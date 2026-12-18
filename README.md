@@ -27,3 +27,15 @@ I don't use pathogen or vim-plug anymore so the `.vim` directory is probably not
 ## tmux
 
 Copy `.tmux.conf` to `~/.tmux.conf`
+
+## Claude Code
+
+`sync.sh` maps the shareable files under `claude/` to `~/.claude/`.
+
+## Private config
+
+`.zshrc` sources `~/.zshrc.private` and `claude/CLAUDE.md` imports
+`~/.claude/CLAUDE.private.md`. Both are local-only and never synced.
+
+`sync.sh backup` aborts if a synced file matches any regex in
+`~/.config/dotfiles-sync/deny-patterns`, or if that file is missing.

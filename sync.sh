@@ -31,8 +31,16 @@ MAPPINGS=(
   ".tmux.conf::$HOME/.tmux.conf"
   ".zshrc::$HOME/.zshrc"
   ".vimrc::$HOME/.vimrc"
-  ".bash_profile::$HOME/.bash_profile"
   "nvim::$HOME/.config/nvim"
+  # Claude Code: files only, never whole directories, because restore runs
+  # rsync --delete on directories and ~/.claude holds machine-local state.
+  # Everything else in ~/.claude stays local on purpose.
+  "claude/CLAUDE.md::$HOME/.claude/CLAUDE.md"
+  "claude/dolt-beads-remote-playbook.md::$HOME/.claude/dolt-beads-remote-playbook.md"
+  "claude/bash-deny-extra.txt::$HOME/.claude/bash-deny-extra.txt"
+  "claude/bash-safe-extra.txt::$HOME/.claude/bash-safe-extra.txt"
+  "claude/hooks/kubectl-guard.sh::$HOME/.claude/hooks/kubectl-guard.sh"
+  "claude/output-styles/chief-of-staff.md::$HOME/.claude/output-styles/chief-of-staff.md"
 )
 
 # Regex (perl, case-insensitive) matching variable names whose values should
@@ -49,6 +57,15 @@ SECRET_SIGNATURES=(
   'sk_live_[0-9a-zA-Z]{20,}'    # Stripe
   '-----BEGIN [A-Z ]*PRIVATE KEY-----'
 )
+
+# Company or private terms that must never reach the public repo, one
+# extended regex per line, kept in a local-only file so the list itself is never
+# published. Unlike secret redaction these are not scrubbed: a hit aborts the
+# backup so the source gets moved to a local-only file instead. A missing deny
+# file also aborts, so a fresh machine cannot push unchecked.
+# ponytail: substring match, catches names and hosts but not facts written in
+# plain words. Review diffs anyway.
+DENY_FILE="${DOTFILES_DENY_FILE:-$HOME/.config/dotfiles-sync/deny-patterns}"
 
 log()  { printf '[sync] %s\n' "$*" >&2; }
 warn() { printf '[sync] WARN: %s\n' "$*" >&2; }
@@ -177,10 +194,24 @@ scan_for_secrets() {
   local root="$1"
   local pattern
   pattern="$(IFS='|'; echo "${SECRET_SIGNATURES[*]}")"
-  if grep -RInE "$pattern" "$root" >&2; then
-    return 1
-  fi
-  return 0
+  local rel hit=0
+  for entry in "${MAPPINGS[@]}"; do
+    rel="${entry%%::*}"
+    [[ -e "$root/$rel" ]] || continue
+    grep -RInE "$pattern" "$root/$rel" >&2 && hit=1
+  done
+  return $(( hit ))
+}
+
+scan_for_company_terms() {
+  local root="$1" rel hit=0
+  [[ -s "$DENY_FILE" ]] || die "deny-pattern file missing or empty: $DENY_FILE"
+  for entry in "${MAPPINGS[@]}"; do
+    rel="${entry%%::*}"
+    [[ -e "$root/$rel" ]] || continue
+    grep -RInEi -f <(grep -v '^#' "$DENY_FILE" | grep .) "$root/$rel" >&2 && hit=1
+  done
+  return $(( hit ))
 }
 
 backup_local() {
@@ -234,6 +265,10 @@ cmd_backup() {
     local rel="${entry%%::*}"
     redact_tree "$clone_dir/$rel"
   done
+
+  if ! scan_for_company_terms "$clone_dir"; then
+    die "company/private terms found above. Move those lines to a local-only file, then retry."
+  fi
 
   if ! scan_for_secrets "$clone_dir"; then
     die "post-redaction scan found suspected secrets above. Refusing to push. Adjust DOTFILES_REDACT_VAR_REGEX or scrub the source file, then retry."
