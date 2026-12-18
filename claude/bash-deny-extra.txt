@@ -1,0 +1,3 @@
+# Extra deny patterns (JavaScript regex) every project's subagent-bash-permission hook enforces. One per line.
+\bacli\s+.*\b(delete|archive|unarchive)\b
+\bacli\s+.*\bauth\s+(login|logout|switch)\b

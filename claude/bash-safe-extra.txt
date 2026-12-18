@@ -1,0 +1,2 @@
+# Extra commands every project's subagent-bash-permission hook allows. One per line.
+acli
